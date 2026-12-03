@@ -399,10 +399,21 @@ jobs:
           echo "No release files found" >&2
           exit 1
         fi
+        # Use the release notes committed on this branch (RELEASE_NOTES-<version>.md), if any.
+        # When there are several (e.g. a beta's notes carried into an rc), use the highest version.
+        notes_args=()
+        notes_file=$(printf '%s\n' RELEASE_NOTES-*.md | grep -v '[*]' | sort -V | tail -n1 || true)
+        if [ -n "$notes_file" ] && [ -f "$notes_file" ]; then
+          echo "Using release notes from $notes_file"
+          notes_args=(--notes-file "$notes_file")
+        else
+          echo "No RELEASE_NOTES-*.md found; creating the release without notes"
+        fi
         gh release delete "$RELEASE_TAG" --yes --cleanup-tag || true
         gh release create "$RELEASE_TAG" \
           --prerelease \
           --latest=false \
           --title "Development Build from ${GITHUB_REF_NAME} (using version ${{ steps.mathcat-version.outputs.version }})" \
           --target "${{ github.sha }}" \
+          "${notes_args[@]}" \
           "${files[@]}"
