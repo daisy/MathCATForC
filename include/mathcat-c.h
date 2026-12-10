@@ -70,13 +70,13 @@ const char *GetPreference(const char *name);
 
 /// Get the braille associated with the MathML that was set by [`set_mathml`].
 /// The braille returned depends upon the preference for the `code` preference (default `Nemeth`).
-///
+/// 
 /// If 'nav_node_id' is a non-empty string, the node is highlighted based on the value of `BrailleNavHighlight` (default: `EndPoints`)
 const char *GetBraille(const char *nav_node_id);
 
 /// Get the braille associated with the current navigation focus of the MathML that was set by [`set_mathml`].
 /// The braille returned depends upon the preference for the `code` preference (default `Nemeth`).
-///
+/// 
 /// The returned braille is brailled as if the current navigation focus is the entire expression to be brailled.
 const char *GetNavigationBraille(void);
 
@@ -92,17 +92,17 @@ const char *DoNavigateKeyPress(uintptr_t key,
 /// Given a command, the current node is moved accordingly (or value reported in some cases).
 ///
 /// The spoken text for the new current node is returned.
-///
+/// 
 /// The list of legal commands are:
-/// "MovePrevious", "MoveNext", "MoveStart", "MoveEnd", "MoveLineStart", "MoveLineEnd",
-/// "MoveCellPrevious", "MoveCellNext", "MoveCellUp", "MoveCellDown", "MoveColumnStart", "MoveColumnEnd",
-/// "ZoomIn", "ZoomOut", "ZoomOutAll", "ZoomInAll",
-/// "MoveLastLocation",
-/// "ReadPrevious", "ReadNext", "ReadCurrent", "ReadCellCurrent", "ReadStart", "ReadEnd", "ReadLineStart", "ReadLineEnd",
-/// "DescribePrevious", "DescribeNext", "DescribeCurrent",
-/// "WhereAmI", "WhereAmIAll",
-/// "ToggleZoomLockUp", "ToggleZoomLockDown", "ToggleSpeakMode",
-/// "Exit",
+/// "MovePrevious", "MoveNext", "MoveStart", "MoveEnd", "MoveLineStart", "MoveLineEnd", 
+/// "MoveCellPrevious", "MoveCellNext", "MoveCellUp", "MoveCellDown", "MoveColumnStart", "MoveColumnEnd", 
+/// "ZoomIn", "ZoomOut", "ZoomOutAll", "ZoomInAll", 
+/// "MoveLastLocation", 
+/// "ReadPrevious", "ReadNext", "ReadCurrent", "ReadCellCurrent", "ReadStart", "ReadEnd", "ReadLineStart", "ReadLineEnd", 
+/// "DescribePrevious", "DescribeNext", "DescribeCurrent", 
+/// "WhereAmI", "WhereAmIAll", 
+/// "ToggleZoomLockUp", "ToggleZoomLockDown", "ToggleSpeakMode", 
+/// "Exit", 
 /// "MoveTo0","MoveTo1","MoveTo2","MoveTo3","MoveTo4","MoveTo5","MoveTo6","MoveTo7","MoveTo8","MoveTo9",
 /// "Read0","Read1","Read2","Read3","Read4","Read5","Read6","Read7","Read8","Read9",
 /// "Describe0","Describe1","Describe2","Describe3","Describe4","Describe5","Describe6","Describe7","Describe8","Describe9",
