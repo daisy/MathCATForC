@@ -242,12 +242,12 @@ jobs:
         run: echo "${{ steps.msys2.outputs.msys2-location }}/mingw32/bin" >> "$GITHUB_PATH"
       - name: Unzip dll
         shell: bash
-        run: unzip -o -q "${{ matrix.dll.zip }}" -d Example
+        run: 7z x -y -oExample "${{ matrix.dll.zip }}"
       - name: Unpack Rules.zip
         shell: bash
         run: |
           rm -rf Example/Rules
-          unzip -o -q Example/Rules.zip -d Example
+          7z x -y -oExample Example/Rules.zip
       - name: Test with Rules.zip (gcc)
         if: matrix.dll.cc != 'cl'
         working-directory: Example
@@ -272,7 +272,7 @@ jobs:
         shell: bash
         run: |
           rm -rf Example/Rules
-          unzip -o -q Example/Rules-minimized.zip -d Example
+          7z x -y -oExample Example/Rules-minimized.zip
       - name: Test with Rules-minimized.zip (gcc)
         if: matrix.dll.cc != 'cl'
         working-directory: Example
