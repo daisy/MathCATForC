@@ -30,11 +30,6 @@ jobs:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
 
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-
       - name: Verify release tag matches crate version
         id: version
         env:
@@ -85,13 +80,8 @@ jobs:
           fi
           grep -nE '^mathcat *=' Cargo.toml
 
-      # build.rs writes headers into Example/, which cargo's packaged-source verification
-      # rejects. Build here to validate the crate, then package/publish with --no-verify.
-      - name: Build
-        run: cargo build --release --features include-zip
-
       - name: Dry run
-        run: cargo publish --dry-run --allow-dirty --no-verify
+        run: cargo publish --dry-run --allow-dirty
 
       - name: Authenticate with crates.io
         id: auth
@@ -100,4 +90,4 @@ jobs:
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --allow-dirty --no-verify
+        run: cargo publish --allow-dirty

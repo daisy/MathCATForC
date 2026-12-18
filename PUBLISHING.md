@@ -8,7 +8,7 @@
 2. Checks that the release tag, minus a leading `v`, matches `version` in `Cargo.toml`. For example, tag `v0.7.8` requires `version = "0.7.8"`.
 3. Checks that `mathcat` at the same version is on crates.io and not yanked. `mathcat_c` tracks the MathCAT version, so publish MathCAT first.
 4. Replaces the local `mathcat = {path = "../MathCAT/" ...}` dependencies with `=<version>` crates.io dependencies, because crates.io doesn't accept path dependencies.
-5. Builds the crate, runs `cargo publish --dry-run`, then publishes using a short-lived token from crates.io Trusted Publishing. Packaging uses `--no-verify` because `build.rs` writes headers into `Example/`, which cargo's tarball verification rejects; the preceding build step validates the crate instead.
+5. Runs `cargo publish --dry-run`, then publishes using a short-lived token from crates.io Trusted Publishing.
 
 ## One-time setup
 
