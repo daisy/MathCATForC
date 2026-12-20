@@ -12,7 +12,7 @@ This release candidate builds against MathCAT's `rc-0.7.9` branch (MathCAT versi
 
 | Area | Since 0.7.7 |
 | ---- | ----------- |
-| Speech | New languages: **Japanese**, **Simplified Chinese** and **Persian**. Big updates to **Spanish**, **Norwegian**, **Russian**, **Polish**, **Hungarian** and **Swedish**. Long division and stacked addition/subtraction are spoken in every language. Congruences such as "a ≡ b (mod n)" are spoken as congruences |
+| Speech | New languages: **Japanese**, **Simplified Chinese** and **Persian**. Big updates to **Spanish**, **Norwegian**, **Russian**, **Polish**, **Hungarian** and **Swedish**. Long division and stacked addition/subtraction are spoken in every language. |
 | Braille | Many **Nemeth** fixes, checked against the 2022 Nemeth code examples; **UEB** updated to the latest Guidance for Technical Material (GTM); much better **CMU** coverage; script letters fixed in every braille code |
 | Navigation | Systems of equations are navigated one equation at a time; things that say nothing are skipped; long division and stacked arithmetic can be navigated by digit, row and column |
 | Reliability | Very large or deeply nested math can no longer make MathCAT hang |
