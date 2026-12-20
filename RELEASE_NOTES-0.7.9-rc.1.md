@@ -80,7 +80,6 @@ This release candidate builds against MathCAT's `rc-0.7.9` branch (MathCAT versi
 
 ### Internals
 
-* The text-to-speech option was removed from the core library, because a library it used had a security problem.
 * Many internal clean-ups and dependency updates.
 
 ### Docs
