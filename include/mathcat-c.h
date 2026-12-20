@@ -150,16 +150,17 @@ struct NavigationLocation GetNavigationLocationFromBraillePosition(uint32_t posi
 struct NavigationHighlight GetNavigationHighlightIds(void);
 
 /// Call this when you are done with the CStringArray returned by a function.
+/// It is safe to call with the empty array (`data` is NULL) that a function returns when there is an error.
 void FreeMathCATStringArray(struct CStringArray array);
 
 /// Return the braille codes that are supported in this version of MathCAT.
-/// If there is an error, the id is set to an empty string (use GetError()).
+/// If there is an error, the array is empty (`data` is NULL; use GetError()).
 struct CStringArray GetSupportedBrailleCodes(void);
 
-/// Return the braille codes that are supported in this version of MathCAT.
-/// If there is an error, the id is set to an empty string (use GetError()).
+/// Return the languages that are supported in this version of MathCAT.
+/// If there is an error, the array is empty (`data` is NULL; use GetError()).
 struct CStringArray GetSupportedLanguages(void);
 
-/// Return the braille codes that are supported in this version of MathCAT.
-/// If there is an error, the id is set to an empty string (use GetError()).
+/// Return the speech styles that are supported for `language` in this version of MathCAT.
+/// If there is an error, the array is empty (`data` is NULL; use GetError()).
 struct CStringArray GetSupportedSpeechStyles(const char *language);
