@@ -385,18 +385,23 @@ pub extern "C" fn GetNavigationHighlightIds() -> NavigationHighlight {
 
 #[unsafe(no_mangle)]
 /// Call this when you are done with the CStringArray returned by a function.
+/// It is safe to call with the empty array (`data` is NULL) that a function returns when there is an error.
 pub extern "C" fn FreeMathCATStringArray(array: CStringArray) {
+    if array.data.is_null() {
+        return;     // an error: nothing was allocated
+    }
     unsafe {
-        let mut vec = Vec::from_raw_parts(array.data, array.len, array.len); // Reconstruct Vec
-        for ptr in vec.drain(..) {
-            let _ = CString::from_raw(ptr); // Reconstruct CString to drop it
+        // `vec_to_cstring_array` made `data` from a boxed slice of `len` strings
+        let strings = Box::from_raw(std::ptr::slice_from_raw_parts_mut(array.data, array.len));
+        for &string in strings.iter() {
+            drop(CString::from_raw(string));
         }
     }
 }
 
 #[unsafe(no_mangle)]
 /// Return the braille codes that are supported in this version of MathCAT.
-/// If there is an error, the id is set to an empty string (use GetError()).
+/// If there is an error, the array is empty (`data` is NULL; use GetError()).
 pub extern "C" fn GetSupportedBrailleCodes() -> CStringArray {
     match libmathcat::get_supported_braille_codes() {
         Ok(codes) => vec_to_cstring_array(codes),
@@ -408,8 +413,8 @@ pub extern "C" fn GetSupportedBrailleCodes() -> CStringArray {
 }
 
 #[unsafe(no_mangle)]
-/// Return the braille codes that are supported in this version of MathCAT.
-/// If there is an error, the id is set to an empty string (use GetError()).
+/// Return the languages that are supported in this version of MathCAT.
+/// If there is an error, the array is empty (`data` is NULL; use GetError()).
 pub extern "C" fn GetSupportedLanguages() -> CStringArray {
     match libmathcat::get_supported_languages() {
         Ok(languages) => vec_to_cstring_array(languages),
@@ -421,8 +426,8 @@ pub extern "C" fn GetSupportedLanguages() -> CStringArray {
 }
 
 #[unsafe(no_mangle)]
-/// Return the braille codes that are supported in this version of MathCAT.
-/// If there is an error, the id is set to an empty string (use GetError()).
+/// Return the speech styles that are supported for `language` in this version of MathCAT.
+/// If there is an error, the array is empty (`data` is NULL; use GetError()).
 pub extern "C" fn GetSupportedSpeechStyles(language: *const c_char) -> CStringArray {
     match libmathcat::get_supported_speech_styles(safe_string(language)) {
         Ok(styles) => vec_to_cstring_array(styles),
@@ -433,12 +438,13 @@ pub extern "C" fn GetSupportedSpeechStyles(language: *const c_char) -> CStringAr
     }
 }
 
+/// The strings in `vec` as an array for C. `FreeMathCATStringArray` frees it.
+/// A boxed slice is used (not a `Vec`) so its capacity is exactly `len`, which is all that `FreeMathCATStringArray` knows.
 fn vec_to_cstring_array(vec: Vec<String>) -> CStringArray {
-    let mut c_strings: Vec<*mut c_char> = vec.iter()
+    let c_strings: Box<[*mut c_char]> = vec.iter()
         .map(|s| CString::new(s.as_bytes()).expect(ILLEGAL_STRING).into_raw())
         .collect();
     let len = c_strings.len();
-    let data = c_strings.as_mut_ptr();
-    std::mem::forget(c_strings); // prevent Rust from freeing the memory
+    let data = Box::into_raw(c_strings) as *mut *mut c_char;   // FreeMathCATStringArray frees it
     return CStringArray { data, len };
 }
