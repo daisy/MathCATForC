@@ -17,7 +17,10 @@
 //! You can get the current node with:
 //! [GetNavigationLocation] which returns a [NavigationLocation] structure containing the `id` and the `offset`.
 //! The node can be set with [SetNavigationLocation].
-//! 
+//!
+//! To highlight the current node, call [GetNavigationHighlightIds]. It returns a [NavigationHighlight] structure
+//! containing the `id`s of the elements to highlight and the `character` to highlight in them.
+//!
 //! The MathML associated with the current navigation Location (the entire node, not the part referenced by an `offset`) can be retrieved with:
 //! * [`GetNavigationMathML`] -- returns a string representing the MathML for the selected node
 //!
@@ -290,7 +293,9 @@ pub extern "C" fn GetNavigationMathMLOffset() -> u32 {
 /// An `offset` is used to uniquely identify each character. `offset` = 0 is the entire identifier, 1 is the first char, etc.
 /// For example, the "i" in `<mi id='xyz-123'>sin</mi>` has `id="xyz-123"` and `offset=1`.
 ///
-/// Note: currently (2/24) offsets are not implemented in MathCAT and will always return 0. This will hopefully be supported by the end of 2024.
+/// Navigation can also be on a node that intent made, one that is not in the MathML (e.g., `v₀` in `v₀²`).
+/// It has the `id` of the MathML element it came from, and the `offset` (1, 2, ...) tells it apart from that element.
+/// To find what to highlight, use [GetNavigationHighlightIds].
 pub struct NavigationLocation {
     id: *const c_char,
     offset: u32,
@@ -351,6 +356,31 @@ pub extern "C" fn GetNavigationLocationFromBraillePosition(position: u32) -> Nav
 pub struct CStringArray {
     pub data: *mut *mut c_char,
     pub len: usize,
+}
+
+#[repr(C)]
+/// `NavigationHighlight` is what [GetNavigationHighlightIds] returns: the `id`s of the MathML elements to highlight,
+/// and the `character` to highlight (starting at 1) when there is one `id` and it is a leaf (0 means all of the elements).
+/// Call FreeMathCATStringArray() on `ids` when you are done with it.
+pub struct NavigationHighlight {
+    pub ids: CStringArray,
+    pub character: u32,
+}
+
+#[unsafe(no_mangle)]
+/// Return the ids of the MathML elements to highlight for the current (navigation) node, and the character to highlight.
+/// A node that intent made (e.g., `v₀` in `v₀²`) is not displayed: the MathML elements in it are returned (`v` and `0`),
+/// in document order. If there are none (e.g., a literal in an intent), the id of the element it came from is returned.
+/// Unless intent made the navigation node, this is the same as [GetNavigationLocation] with the id in a list.
+/// If there is an error, `ids` is empty (use GetError()).
+pub extern "C" fn GetNavigationHighlightIds() -> NavigationHighlight {
+    return match get_navigation_highlight_ids() {
+        Ok((ids, character)) => NavigationHighlight { ids: vec_to_cstring_array(ids), character: character as u32 },
+        Err(e) => {
+            change_error_string_value(errors_to_string(&e));
+            NavigationHighlight { ids: CStringArray { data: std::ptr::null_mut(), len: 0 }, character: 0 }
+        }
+    };
 }
 
 #[unsafe(no_mangle)]
