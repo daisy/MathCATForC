@@ -1,0 +1,73 @@
+# Weekly pull request that updates Cargo.lock.
+# Dependabot can't do this because Cargo.toml uses ../MathCAT/, which is outside of this repository.
+name: Update Cargo.lock
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: update-cargo-lock
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write   # to start the build for the pull request
+
+jobs:
+  update:
+    name: Update Cargo.lock
+    if: github.repository == 'daisy/MathCATForC'
+    runs-on: ubuntu-latest
+    env:
+      CARGO_NET_RETRY: 10
+    steps:
+      - name: Checkout MathCATForC
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: MathCATForC
+      - name: Checkout MathCAT next to it
+        uses: actions/checkout@v7
+        with:
+          repository: NSoiffer/MathCAT
+          ref: main
+          path: MathCAT
+      - name: Update Cargo.lock and open a pull request
+        working-directory: MathCATForC
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # automaticRelease.yaml doesn't publish a release for dependabot/ branches
+          BRANCH: dependabot/cargo-lock
+          TITLE: Update Cargo.lock
+        run: |
+          # --verbose also lists dependencies whose newer version needs a change to Cargo.toml
+          cargo update --verbose 2>&1 | tee "$RUNNER_TEMP/update.txt"
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is up to date"
+            exit 0
+          fi
+          {
+            echo "Weekly \`cargo update\`. Lines marked \"available\" need a version change in \`Cargo.toml\`."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/update.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "$TITLE" -- Cargo.lock
+          git push --force origin "$BRANCH"
+
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$PR" ]; then
+            gh pr edit "$PR" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          # Pushes made with GITHUB_TOKEN don't start other workflows, so start the build and tests here
+          gh workflow run automaticRelease.yaml --ref "$BRANCH"
