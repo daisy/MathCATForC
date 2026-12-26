@@ -9,34 +9,81 @@ on:
   #   # * is a special character in YAML so you have to quote this string
   #   - cron:  '0 0 * * 6'
 
+# Publishing replaces the rolling release for the branch, so only the newest run for a branch should get there.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_NET_RETRY: 10
+
 jobs:
+  # Look up MathCAT once so that every job builds the same commit, and network problems are retried in one place.
+  mathcat-source:
+    name: Find matching MathCAT commit
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Resolve MathCAT branch, commit, and version
+        id: resolve
+        shell: bash
+        run: |
+          # Prints the commit for a MathCAT branch (nothing if there is no such branch).
+          # Only exit code 2 means "no such branch"; anything else is a network/server error, so retry.
+          branch_sha() {
+            local out rc attempt
+            for attempt in 1 2 3 4 5 6; do
+              rc=0
+              out=$(git ls-remote --exit-code --heads https://github.com/daisy/MathCAT "refs/heads/$1") || rc=$?
+              if [ "$rc" -eq 0 ]; then echo "${out%%[[:space:]]*}"; return 0; fi
+              if [ "$rc" -eq 2 ]; then return 0; fi
+              echo "git ls-remote failed (exit code $rc), attempt $attempt" >&2
+              sleep $((attempt * 5))
+            done
+            return 1
+          }
+          MATHCAT_BRANCH="$GITHUB_REF_NAME"
+          SHA=$(branch_sha "$MATHCAT_BRANCH")
+          if [ -z "$SHA" ]; then
+            echo "No matching MathCAT branch '$MATHCAT_BRANCH'; using default branch main"
+            MATHCAT_BRANCH=main
+            SHA=$(branch_sha main)
+          fi
+          if [ -z "$SHA" ]; then
+            echo "::error::Failed to find MathCAT branch '${MATHCAT_BRANCH}'"
+            exit 1
+          fi
+          # raw.githubusercontent.com returns an occasional 503
+          CARGO_TOML=$(curl -fsSL --retry 8 --retry-all-errors --retry-max-time 300 \
+            "https://raw.githubusercontent.com/daisy/MathCAT/${SHA}/Cargo.toml")
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' <<< "$CARGO_TOML" | head -n1)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Failed to read MathCAT version from branch '${MATHCAT_BRANCH}'"
+            exit 1
+          fi
+          echo "Using MathCAT branch ${MATHCAT_BRANCH} at ${SHA} (version $VERSION)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
   rules-headers-tests:
     name: zip up the rules directory
+    needs: mathcat-source
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
-      - name: Use matching MathCAT branch from GitHub
-        id: mathcat-branch
+      - name: Use matching MathCAT commit from GitHub
         shell: bash
+        env:
+          MATHCAT_SHA: ${{ needs.mathcat-source.outputs.sha }}
+          MATHCAT_VERSION: ${{ needs.mathcat-source.outputs.version }}
         run: |
-          MATHCAT_BRANCH="$GITHUB_REF_NAME"
-          if ! git ls-remote --exit-code --heads https://github.com/daisy/MathCAT "refs/heads/$MATHCAT_BRANCH" >/dev/null 2>&1; then
-            echo "No matching MathCAT branch '$MATHCAT_BRANCH'; using default branch main"
-            MATHCAT_BRANCH=main
-          fi
-          echo "branch=$MATHCAT_BRANCH" >> "$GITHUB_OUTPUT"
-          VERSION=$(curl -fsSL "https://raw.githubusercontent.com/daisy/MathCAT/${MATHCAT_BRANCH}/Cargo.toml" \
-            | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
-          if [ -z "$VERSION" ]; then
-            echo "Failed to read MathCAT version from branch '${MATHCAT_BRANCH}'" >&2
-            exit 1
-          fi
-          echo "Using MathCAT branch ${MATHCAT_BRANCH} (version $VERSION)"
           sed -i.bak \
-            -e "s/^version = \".*\"/version = \"$VERSION\"/" \
-            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\" }|" \
-            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\", features = [\"include-zip\"] }|" \
+            -e "s/^version = \".*\"/version = \"$MATHCAT_VERSION\"/" \
+            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\" }|" \
+            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\", features = [\"include-zip\"] }|" \
             Cargo.toml
           rm -f Cargo.toml.bak
       - name: Build Rust Library
@@ -47,11 +94,11 @@ jobs:
           # Ensure Example has headers even if include/ was already committed
           mkdir -p Example
           cp -f include/mathcat.h include/mathcat-c.h Example/
-      - name: Checkout matching MathCAT branch
+      - name: Checkout matching MathCAT commit
         uses: actions/checkout@v5
         with:
           repository: daisy/MathCAT
-          ref: ${{ steps.mathcat-branch.outputs.branch }}
+          ref: ${{ needs.mathcat-source.outputs.sha }}
           path: MathCAT
       - name: Create Rules.zip and Rules-minimized.zip
         run: |
@@ -70,6 +117,7 @@ jobs:
 
   rust-32-win:
     name: Build 32 bit windows dll (${{ matrix.name }})
+    needs: mathcat-source
     runs-on: windows-latest  # needs to run on windows because of bzip2
     strategy:
       fail-fast: false
@@ -84,25 +132,16 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
-      - name: Use matching MathCAT branch from GitHub
+      - name: Use matching MathCAT commit from GitHub
         shell: bash
+        env:
+          MATHCAT_SHA: ${{ needs.mathcat-source.outputs.sha }}
+          MATHCAT_VERSION: ${{ needs.mathcat-source.outputs.version }}
         run: |
-          MATHCAT_BRANCH="$GITHUB_REF_NAME"
-          if ! git ls-remote --exit-code --heads https://github.com/daisy/MathCAT "refs/heads/$MATHCAT_BRANCH" >/dev/null 2>&1; then
-            echo "No matching MathCAT branch '$MATHCAT_BRANCH'; using default branch main"
-            MATHCAT_BRANCH=main
-          fi
-          VERSION=$(curl -fsSL "https://raw.githubusercontent.com/daisy/MathCAT/${MATHCAT_BRANCH}/Cargo.toml" \
-            | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
-          if [ -z "$VERSION" ]; then
-            echo "Failed to read MathCAT version from branch '${MATHCAT_BRANCH}'" >&2
-            exit 1
-          fi
-          echo "Using MathCAT branch ${MATHCAT_BRANCH} (version $VERSION)"
           sed -i.bak \
-            -e "s/^version = \".*\"/version = \"$VERSION\"/" \
-            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\" }|" \
-            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\", features = [\"include-zip\"] }|" \
+            -e "s/^version = \".*\"/version = \"$MATHCAT_VERSION\"/" \
+            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\" }|" \
+            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\", features = [\"include-zip\"] }|" \
             Cargo.toml
           rm -f Cargo.toml.bak
       - name: Build 32 bit version
@@ -127,6 +166,7 @@ jobs:
 
   rust-64-win:
     name: Build 64 bit windows dll (${{ matrix.name }})
+    needs: mathcat-source
     runs-on: windows-latest  # needs to run on windows because of bzip2
     strategy:
       fail-fast: false
@@ -141,25 +181,16 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
-      - name: Use matching MathCAT branch from GitHub
+      - name: Use matching MathCAT commit from GitHub
         shell: bash
+        env:
+          MATHCAT_SHA: ${{ needs.mathcat-source.outputs.sha }}
+          MATHCAT_VERSION: ${{ needs.mathcat-source.outputs.version }}
         run: |
-          MATHCAT_BRANCH="$GITHUB_REF_NAME"
-          if ! git ls-remote --exit-code --heads https://github.com/daisy/MathCAT "refs/heads/$MATHCAT_BRANCH" >/dev/null 2>&1; then
-            echo "No matching MathCAT branch '$MATHCAT_BRANCH'; using default branch main"
-            MATHCAT_BRANCH=main
-          fi
-          VERSION=$(curl -fsSL "https://raw.githubusercontent.com/daisy/MathCAT/${MATHCAT_BRANCH}/Cargo.toml" \
-            | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
-          if [ -z "$VERSION" ]; then
-            echo "Failed to read MathCAT version from branch '${MATHCAT_BRANCH}'" >&2
-            exit 1
-          fi
-          echo "Using MathCAT branch ${MATHCAT_BRANCH} (version $VERSION)"
           sed -i.bak \
-            -e "s/^version = \".*\"/version = \"$VERSION\"/" \
-            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\" }|" \
-            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\", features = [\"include-zip\"] }|" \
+            -e "s/^version = \".*\"/version = \"$MATHCAT_VERSION\"/" \
+            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\" }|" \
+            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\", features = [\"include-zip\"] }|" \
             Cargo.toml
           rm -f Cargo.toml.bak
       - name: Build 64 bit version
@@ -296,6 +327,7 @@ jobs:
 
   rust-64-arm-win:
     name: Build 64 bit arm windows dll (${{ matrix.name }})
+    needs: mathcat-source
     runs-on: windows-latest  # needs to run on windows because of bzip2
     strategy:
       fail-fast: false
@@ -310,25 +342,16 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
-      - name: Use matching MathCAT branch from GitHub
+      - name: Use matching MathCAT commit from GitHub
         shell: bash
+        env:
+          MATHCAT_SHA: ${{ needs.mathcat-source.outputs.sha }}
+          MATHCAT_VERSION: ${{ needs.mathcat-source.outputs.version }}
         run: |
-          MATHCAT_BRANCH="$GITHUB_REF_NAME"
-          if ! git ls-remote --exit-code --heads https://github.com/daisy/MathCAT "refs/heads/$MATHCAT_BRANCH" >/dev/null 2>&1; then
-            echo "No matching MathCAT branch '$MATHCAT_BRANCH'; using default branch main"
-            MATHCAT_BRANCH=main
-          fi
-          VERSION=$(curl -fsSL "https://raw.githubusercontent.com/daisy/MathCAT/${MATHCAT_BRANCH}/Cargo.toml" \
-            | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
-          if [ -z "$VERSION" ]; then
-            echo "Failed to read MathCAT version from branch '${MATHCAT_BRANCH}'" >&2
-            exit 1
-          fi
-          echo "Using MathCAT branch ${MATHCAT_BRANCH} (version $VERSION)"
           sed -i.bak \
-            -e "s/^version = \".*\"/version = \"$VERSION\"/" \
-            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\" }|" \
-            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", branch = \"${MATHCAT_BRANCH}\", features = [\"include-zip\"] }|" \
+            -e "s/^version = \".*\"/version = \"$MATHCAT_VERSION\"/" \
+            -e "s|mathcat = {path= \"../MathCAT/\"}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\" }|" \
+            -e "s|mathcat = {path = \"../MathCAT/\" , features = \[\"include-zip\"\]}|mathcat = { git = \"https://github.com/daisy/MathCAT\", rev = \"${MATHCAT_SHA}\", features = [\"include-zip\"] }|" \
             Cargo.toml
           rm -f Cargo.toml.bak
       - name: Add ARM Windows target
@@ -358,7 +381,7 @@ jobs:
     name: Pre Release
     if: ${{ !startsWith(github.ref_name, 'dependabot/') }}
     continue-on-error: false
-    needs: [rules-headers-tests, rust-32-win, rust-64-win, rust-64-arm-win, rust-win-test]
+    needs: [mathcat-source, rules-headers-tests, rust-32-win, rust-64-win, rust-64-arm-win, rust-win-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -371,31 +394,10 @@ jobs:
       with:
         pattern: '*'
         merge-multiple: true
-    - name: Get MathCAT version for release title
-      id: mathcat-version
-      shell: bash
-      run: |
-        MATHCAT_BRANCH="$GITHUB_REF_NAME"
-        if ! git ls-remote --exit-code --heads https://github.com/daisy/MathCAT "refs/heads/$MATHCAT_BRANCH" >/dev/null 2>&1; then
-          echo "No matching MathCAT branch '$MATHCAT_BRANCH'; using default branch main"
-          MATHCAT_BRANCH=main
-        fi
-        VERSION=$(curl -fsSL "https://raw.githubusercontent.com/daisy/MathCAT/${MATHCAT_BRANCH}/Cargo.toml" \
-          | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
-        if [ -z "$VERSION" ]; then
-          echo "Failed to read MathCAT version from branch '${MATHCAT_BRANCH}'" >&2
-          exit 1
-        fi
-        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-        if [ "$GITHUB_REF_NAME" = "main" ]; then
-          echo "tag=latest" >> "$GITHUB_OUTPUT"
-        else
-          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-        fi
     - name: Automatic release
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        RELEASE_TAG: ${{ steps.mathcat-version.outputs.tag }}
+        RELEASE_TAG: ${{ github.ref_name == 'main' && 'latest' || github.ref_name }}
       run: |
         shopt -s nullglob
         files=(libmathcat*.zip Rules.zip Rules-minimized.zip *.h test.*)
@@ -407,6 +409,6 @@ jobs:
         gh release create "$RELEASE_TAG" \
           --prerelease \
           --latest=false \
-          --title "Development Build from ${GITHUB_REF_NAME} (using version ${{ steps.mathcat-version.outputs.version }})" \
+          --title "Development Build from ${GITHUB_REF_NAME} (using version ${{ needs.mathcat-source.outputs.version }})" \
           --target "${{ github.sha }}" \
           "${files[@]}"
