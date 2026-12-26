@@ -1,9 +1,6 @@
 version: 2
 updates:
-  - package-ecosystem: cargo
-    directory: /
-    schedule:
-      interval: weekly
+  # Cargo dependencies are updated by workflows/update-cargo-lock.yml: Dependabot fails on the ../MathCAT/ path in Cargo.toml
   - package-ecosystem: github-actions
     directory: /
     schedule:
