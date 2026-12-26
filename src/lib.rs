@@ -44,8 +44,6 @@ use std::cell::RefCell;
 use std::ffi::{CString, CStr};
 use std::os::raw::c_char;
 
-const ILLEGAL_STRING: &str = "Internal MathCAT error -- internal null";
-// const ILLEGAL_CStr: &str = "Illegal bytes in UTF8 input string";
 thread_local!{
     /// The current node being navigated (also spoken and brailled) is stored in `MATHML_INSTANCE`.
     pub static ERROR_STRING: RefCell<String> = RefCell::new(String::default());
@@ -66,13 +64,22 @@ fn change_error_string_value(new_string: String) {
 pub extern "C" fn GetError() -> *const c_char {
     ERROR_STRING.with(|string: &RefCell<String>| {
         let mut string = string.borrow_mut();
-        let result = CString::new(string.as_bytes()).expect(ILLEGAL_STRING);
+        let result = to_c_string(string.as_bytes());
         string.clear();
-        return result.into_raw();
+        return result;
     })
 }
 
 
+
+/// The C string for `string`; the caller must free it with `FreeMathCATString`.
+/// A C string can't contain a null character, but "&#0;" in the MathML puts one in the result, so any are removed.
+/// This must not panic: a panic in an `extern "C"` function can't be caught, so it ends the program that called MathCAT.
+fn to_c_string(string: impl Into<Vec<u8>>) -> *mut c_char {
+    let mut bytes = string.into();
+    bytes.retain(|&byte| byte != 0);
+    return CString::new(bytes).unwrap_or_default().into_raw();
+}
 
 fn safe_string(cstr: *const c_char) -> String {
     return unsafe {
@@ -83,14 +90,13 @@ fn safe_string(cstr: *const c_char) -> String {
 /// The error type returned from MathCAT is from an error package, so we can't implement From on it.
 /// Instead, we write a wrapper function that deals with the error conversion
 fn set_string_error(result: Result<String, libmathcat::errors::Error>) -> *const c_char {
-    let result =  match result {
-        Ok(answer) => CString::new(answer).expect(ILLEGAL_STRING),
+    return match result {
+        Ok(answer) => to_c_string(answer),
         Err(e) => {
             change_error_string_value(errors_to_string(&e));
-            CString::new("").unwrap()
+            to_c_string("")
         },
     };
-    return result.into_raw();
 }
 
 fn set_int_error(result: Result<usize, libmathcat::errors::Error>) -> u32 {
@@ -104,14 +110,13 @@ fn set_int_error(result: Result<usize, libmathcat::errors::Error>) -> u32 {
 }
 
 fn set_empty_error(result: Result<(), libmathcat::errors::Error>) -> *const c_char {
-    let result = match result {
-        Ok(_) => CString::new("Ok").expect(ILLEGAL_STRING),
+    return match result {
+        Ok(_) => to_c_string("Ok"),
         Err(e) => {
             change_error_string_value(errors_to_string(&e));
-            CString::new("").unwrap()
+            to_c_string("")
         },
     };
-    return result.into_raw();
 }
 
 #[unsafe(no_mangle)]
@@ -308,13 +313,13 @@ pub extern "C" fn GetNavigationLocation() -> NavigationLocation {
         Err(e) => {
             change_error_string_value(errors_to_string(&e));
             NavigationLocation {
-                id: CString::new("").unwrap().into_raw(),
+                id: to_c_string(""),
                 offset: 0_u32,
             }
         },
         Ok((nav_id, nav_offset)) => {
             NavigationLocation {
-                id: CString::new(nav_id).expect(ILLEGAL_STRING).into_raw(),
+                id: to_c_string(nav_id),
                 offset: nav_offset as u32,
             }
         },
@@ -329,13 +334,13 @@ pub extern "C" fn GetNavigationLocationFromBraillePosition(position: u32) -> Nav
         Err(e) => {
             change_error_string_value(errors_to_string(&e));
             NavigationLocation {
-                id: CString::new("").unwrap().into_raw(),
+                id: to_c_string(""),
                 offset: 0_u32,
             }
         },
         Ok((nav_id, nav_offset)) => {
             NavigationLocation {
-                id: CString::new(nav_id).expect(ILLEGAL_STRING).into_raw(),
+                id: to_c_string(nav_id),
                 offset: nav_offset as u32,
             }
         },
@@ -400,10 +405,32 @@ pub extern "C" fn GetSupportedSpeechStyles(language: *const c_char) -> CStringAr
 
 fn vec_to_cstring_array(vec: Vec<String>) -> CStringArray {
     let mut c_strings: Vec<*mut c_char> = vec.iter()
-        .map(|s| CString::new(s.as_bytes()).expect(ILLEGAL_STRING).into_raw())
+        .map(|s| to_c_string(s.as_bytes()))
         .collect();
     let len = c_strings.len();
     let data = c_strings.as_mut_ptr();
     std::mem::forget(c_strings); // prevent Rust from freeing the memory
     return CStringArray { data, len };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_characters_are_removed() {
+        for (string, expected) in [("", ""), ("abc", "abc"), ("\0", ""), ("a\0b\0", "ab")] {
+            let c_string = to_c_string(string);
+            assert_eq!(safe_string(c_string), expected);
+            FreeMathCATString(c_string);
+        }
+    }
+
+    #[test]
+    fn error_with_null_character() {
+        change_error_string_value("bad\0 input".to_string());
+        let error = GetError();
+        assert_eq!(safe_string(error), "bad input");
+        FreeMathCATString(error as *mut c_char);
+    }
 }
