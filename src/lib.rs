@@ -81,7 +81,11 @@ fn to_c_string(string: impl Into<Vec<u8>>) -> *mut c_char {
     return CString::new(bytes).unwrap_or_default().into_raw();
 }
 
+/// The Rust string for `cstr`. A null pointer is treated as an empty string: reading it would crash the program that called MathCAT.
 fn safe_string(cstr: *const c_char) -> String {
+    if cstr.is_null() {
+        return String::new();
+    }
     return unsafe {
         CStr::from_ptr(cstr).to_string_lossy().into_owned()
     }
@@ -424,6 +428,27 @@ mod tests {
             assert_eq!(safe_string(c_string), expected);
             FreeMathCATString(c_string);
         }
+    }
+
+    /// A null pointer is the same as an empty string for every function that is given a string
+    #[test]
+    fn null_pointers_are_empty_strings() {
+        let null = std::ptr::null();
+        let check = |result: *const c_char, expected: &str| {
+            assert_eq!(safe_string(result), expected);
+            unsafe { FreeMathCATString(result as *mut c_char) };
+        };
+
+        assert_eq!(safe_string(null), "");
+        check(SetMathML(null), "");
+        check(SetPreference(null, null), "");
+        check(SetPreference(c"Verbosity".as_ptr(), null), "Ok");
+        check(GetPreference(null), "");
+        check(GetBraille(null), "");
+        check(DoNavigateCommand(null), "");
+        check(SetNavigationLocation(NavigationLocation { id: null, offset: 0 }), "");
+        FreeMathCATStringArray(GetSupportedSpeechStyles(null));
+        assert!(!SetRulesDir(null).is_null());      // the result depends on the environment variable MathCATRulesDir
     }
 
     #[test]
